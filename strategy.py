@@ -259,15 +259,12 @@ def run_rsi_mean_reversion(
     positions = []
 
     for value in strat_df["RSI"]:
-
-        # RSI unavailable during warm-up
         if pd.isna(value):
-            positions.append(0)
+            positions.append(position)
             continue
 
         if value < oversold:
             position = 1
-
         elif value > overbought:
             position = 0
 

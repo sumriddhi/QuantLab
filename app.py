@@ -1,1847 +1,635 @@
-"""
-QuantLab - Financial Research Terminal
-=======================================
-
-Quantitative strategy backtesting and market research terminal.
-
-Expected modules:
-    company_resolver.py
-    data_loader.py
-    strategy.py
-    metrics.py
-"""
+"""QuantLab — strategy backtesting for listed equities and ETFs."""
 
 import datetime
-from typing import Optional, Tuple, Dict, Any
+import html
+from typing import Any, Dict, List, Optional, Tuple
 
-import numpy as np
 import pandas as pd
 import plotly.graph_objects as go
 import streamlit as st
 
 import company_resolver
 import data_loader
-import strategy
 import metrics
+import strategy
 
-
-# =============================================================================
-# PAGE CONFIG
-# =============================================================================
 
 st.set_page_config(
-    page_title="QuantLab | Strategy Terminal",
-    page_icon="⚡",
+    page_title="QuantLab",
     layout="wide",
     initial_sidebar_state="expanded",
 )
 
+st.markdown(
+    """
+    <style>
+      @import url("https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@450;500&family=IBM+Plex+Sans:ital,wght@0,400;0,500;0,600;1,400&family=Source+Serif+4:opsz,wght@8..60,560;8..60,650&display=swap");
 
-# =============================================================================
-# CSS
-# =============================================================================
+      html, body, .stApp, [data-testid="stAppViewContainer"] {
+        background: #f3efe6;
+        color: #1c1915;
+        font-family: "IBM Plex Sans", ui-sans-serif, sans-serif;
+      }
 
-DARK_TERMINAL_STYLE = """
-<style>
+      .block-container {
+        padding-top: 1.35rem !important;
+        padding-bottom: 2.4rem !important;
+        max-width: 1080px;
+      }
 
-:root {
-    --bg-app: #080b11;
-    --bg-sidebar: #0d121d;
-    --bg-card: #111726;
-    --border-subtle: #1e293b;
-    --text-main: #f1f5f9;
-    --text-muted: #94a3b8;
-    --text-dim: #64748b;
-    --cyan-glow: #00d2ff;
-    --green-pos: #10b981;
-    --red-neg: #f43f5e;
+      [data-testid="stHeader"] { background: transparent; }
+      [data-testid="stToolbar"],
+      [data-testid="stHeaderActionElements"],
+      .stAppDeployButton,
+      #MainMenu,
+      footer { display: none !important; }
+
+      [data-testid="stSidebar"] {
+        background: #ebe6db;
+      }
+      [data-testid="stSidebar"] > div:first-child {
+        background: #ebe6db;
+        border-right: 1px solid #d4cec0;
+      }
+      [data-testid="stSidebar"] [data-testid="stMarkdownContainer"] p {
+        margin-bottom: 0.2rem;
+      }
+
+      .ql-brand {
+        font-family: "Source Serif 4", Georgia, serif;
+        font-size: 1.35rem;
+        font-weight: 650;
+        letter-spacing: -0.02em;
+        margin: 0.15rem 0 1.1rem;
+        color: #1c1915;
+      }
+
+      .ql-head {
+        display: flex;
+        justify-content: space-between;
+        align-items: flex-end;
+        gap: 1.5rem;
+        padding-bottom: 0.85rem;
+        border-bottom: 1px solid #1c1915;
+      }
+      .ql-name {
+        font-family: "Source Serif 4", Georgia, serif;
+        font-size: 2.05rem;
+        font-weight: 650;
+        letter-spacing: -0.025em;
+        line-height: 1.12;
+        margin: 0;
+      }
+      .ql-meta {
+        margin-top: 0.35rem;
+        color: #6b6459;
+        font-size: 0.92rem;
+      }
+      .ql-range {
+        font-family: "IBM Plex Mono", ui-monospace, monospace;
+        font-size: 0.78rem;
+        color: #6b6459;
+        white-space: nowrap;
+        padding-bottom: 0.2rem;
+      }
+
+      .ql-strip {
+        display: grid;
+        grid-template-columns: repeat(4, 1fr);
+        margin: 0 0 1.15rem;
+        border-bottom: 1px solid #d4cec0;
+      }
+      .ql-cell {
+        padding: 0.72rem 0.9rem 0.78rem 0;
+        border-right: 1px solid #e0dacd;
+      }
+      .ql-cell:nth-child(4n) { border-right: none; }
+      .ql-cell:nth-child(n+5) { border-top: 1px solid #e0dacd; }
+      .ql-label {
+        font-size: 0.7rem;
+        color: #6b6459;
+        margin-bottom: 0.18rem;
+      }
+      .ql-num {
+        font-family: "IBM Plex Mono", ui-monospace, monospace;
+        font-size: 1.08rem;
+        font-weight: 500;
+        font-variant-numeric: tabular-nums;
+        letter-spacing: -0.02em;
+      }
+      .ql-up { color: #1f6b4a; }
+      .ql-down { color: #a33b32; }
+      .ql-note {
+        color: #6b6459;
+        font-size: 0.9rem;
+        margin: 0 0 0.9rem;
+      }
+
+      .stTabs [data-baseweb="tab-list"] {
+        gap: 1.4rem;
+        border-bottom: 1px solid #d4cec0;
+      }
+      .stTabs [data-baseweb="tab"] {
+        background: transparent;
+        padding: 0.35rem 0 0.55rem;
+        font-size: 0.95rem;
+      }
+      .stTabs [data-baseweb="tab-highlight"] {
+        background-color: #1c1915;
+      }
+      .stTabs [data-baseweb="tab-border"] { display: none; }
+
+      [data-testid="stExpander"] {
+        background: transparent;
+        border: none;
+        border-top: 1px solid #d4cec0;
+      }
+
+      @media (max-width: 840px) {
+        .ql-head { flex-direction: column; align-items: flex-start; gap: 0.4rem; }
+        .ql-strip { grid-template-columns: repeat(2, 1fr); }
+        .ql-cell:nth-child(4n) { border-right: 1px solid #e0dacd; }
+        .ql-cell:nth-child(2n) { border-right: none; }
+        .ql-cell:nth-child(n+3) { border-top: 1px solid #e0dacd; }
+      }
+    </style>
+    """,
+    unsafe_allow_html=True,
+)
+
+CURRENCY_SYMBOLS = {
+    "USD": "$",
+    "INR": "₹",
+    "GBP": "£",
+    "EUR": "€",
+    "JPY": "¥",
+    "HKD": "HK$",
+    "CHF": "CHF ",
+    "CAD": "C$",
+    "AUD": "A$",
+    "KRW": "₩",
+    "BRL": "R$",
+    "CNY": "CN¥",
+    "SGD": "S$",
+    "MXN": "MX$",
+    "ZAR": "R",
+    "SEK": "kr",
+    "NOK": "kr",
+    "DKK": "kr",
+    "TWD": "NT$",
+    "ILS": "₪",
 }
 
-.stApp {
-    background: #080b11;
-    color: #f1f5f9;
-}
+CHART_LAYOUT = dict(
+    template="plotly_white",
+    paper_bgcolor="rgba(0,0,0,0)",
+    plot_bgcolor="rgba(0,0,0,0)",
+    font=dict(color="#6b6459", size=11, family="IBM Plex Sans, sans-serif"),
+    margin=dict(l=4, r=8, t=36, b=4),
+    hovermode="x unified",
+    legend=dict(
+        orientation="h",
+        yanchor="bottom",
+        y=1.02,
+        x=0,
+        bgcolor="rgba(0,0,0,0)",
+        font=dict(size=11),
+    ),
+    xaxis=dict(showgrid=True, gridcolor="#e4ddd0", zeroline=False, linecolor="#d4cec0"),
+    yaxis=dict(
+        showgrid=True,
+        gridcolor="#e4ddd0",
+        zeroline=False,
+        side="right",
+        linecolor="#d4cec0",
+    ),
+)
 
-.block-container {
-    max-width: 1550px;
-    padding-top: 1.5rem !important;
-    padding-bottom: 2.5rem !important;
-}
+PRICE = "#1c1915"
+SMA_SHORT = "#3d5a80"
+SMA_LONG = "#b06d2a"
+BUY = "#1f6b4a"
+EXIT = "#a33b32"
+STRATEGY = "#1c1915"
+BENCHMARK = "#8a8378"
+DRAWDOWN = "#a33b32"
+RSI_LINE = "#3d4a3c"
 
-[data-testid="stSidebar"] {
-    background: #0d121d !important;
-}
-
-[data-testid="stSidebar"] > div:first-child {
-    background: #0d121d !important;
-}
-
-.sidebar-header {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    margin-bottom: 22px;
-}
-
-.sidebar-logo {
-    width: 28px;
-    height: 28px;
-    border-radius: 5px;
-    background: linear-gradient(135deg, #00d2ff, #3a7bd5);
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    font-weight: 800;
-    color: #080b11;
-}
-
-.sidebar-title {
-    font-family: monospace;
-    font-size: 1.05rem;
-    font-weight: 700;
-    letter-spacing: 2px;
-}
-
-.asset-pill {
-    background: #111726;
-    border: 1px solid #1e293b;
-    border-radius: 6px;
-    padding: 10px 12px;
-    margin-top: 5px;
-    margin-bottom: 20px;
-}
-
-.asset-name {
-    font-size: 0.9rem;
-    font-weight: 600;
-    color: #f1f5f9;
-}
-
-.asset-ticker {
-    font-family: monospace;
-    font-size: 0.75rem;
-    color: #00d2ff;
-    margin-top: 3px;
-}
-
-.terminal-topbar {
-    display: flex;
-    justify-content: space-between;
-    align-items: flex-end;
-    border-bottom: 1px solid #1e293b;
-    padding-bottom: 16px;
-    margin-bottom: 20px;
-}
-
-.terminal-title-h1 {
-    font-size: 1.5rem;
-    font-weight: 700;
-    margin-top: 4px;
-}
-
-.terminal-symbol-meta {
-    font-family: monospace;
-    font-size: 0.8rem;
-    color: #00d2ff;
-}
-
-.date-range-badge {
-    font-family: monospace;
-    font-size: 0.8rem;
-    background: #111726;
-    border: 1px solid #1e293b;
-    padding: 7px 12px;
-    border-radius: 6px;
-    color: #94a3b8;
-}
-
-.metric-grid {
-    display: grid;
-    grid-template-columns: repeat(4, 1fr);
-    gap: 14px;
-    margin-bottom: 20px;
-}
-
-.terminal-card {
-    background: #111726;
-    border: 1px solid #1e293b;
-    border-radius: 6px;
-    padding: 15px;
-}
-
-.card-label {
-    font-size: 0.7rem;
-    font-weight: 600;
-    text-transform: uppercase;
-    color: #64748b;
-    letter-spacing: 0.03em;
-}
-
-.card-value {
-    font-family: monospace;
-    font-size: 1.35rem;
-    font-weight: 600;
-    color: #f1f5f9;
-    margin-top: 5px;
-}
-
-.pos-text {
-    color: #10b981 !important;
-}
-
-.neg-text {
-    color: #f43f5e !important;
-}
-
-.chart-container-card {
-    background: #111726;
-    border: 1px solid #1e293b;
-    border-radius: 6px;
-    padding: 16px;
-    margin-bottom: 20px;
-}
-
-.chart-title {
-    font-size: 0.82rem;
-    font-weight: 600;
-    text-transform: uppercase;
-    color: #94a3b8;
-    margin-bottom: 10px;
-}
-
-.insight-card {
-    background: #0d1320;
-    border-left: 3px solid #00d2ff;
-    padding: 13px 16px;
-    border-radius: 0 6px 6px 0;
-    margin-bottom: 10px;
-}
-
-.insight-title {
-    font-size: 0.7rem;
-    font-weight: 600;
-    text-transform: uppercase;
-    color: #94a3b8;
-    margin-bottom: 4px;
-}
-
-.insight-body {
-    font-size: 0.86rem;
-    line-height: 1.45;
-    color: #f1f5f9;
-}
-
-@media (max-width: 900px) {
-    .metric-grid {
-        grid-template-columns: repeat(2, 1fr);
-    }
-
-    .terminal-topbar {
-        flex-direction: column;
-        align-items: flex-start;
-        gap: 12px;
-    }
-}
-
-</style>
-"""
-
-st.markdown(DARK_TERMINAL_STYLE, unsafe_allow_html=True)
+PLOT_CONFIG = {"displayModeBar": False, "responsive": True}
 
 
-# =============================================================================
-# COMPATIBILITY WRAPPERS
-# =============================================================================
-
-# =============================================================================
-# COMPANY / TICKER RESOLUTION
-# =============================================================================
-
+@st.cache_data(ttl=3600, show_spinner=False)
 def resolve_asset(query: str) -> Dict[str, Any]:
-    """
-    Resolve a company name or ticker through company_resolver.py.
-
-    This function guarantees that the caller ALWAYS receives
-    a valid dictionary with a normalized status.
-
-    Valid statuses:
-        valid
-        private
-        invalid
-    """
-
-    # -------------------------------------------------------------------------
-    # EMPTY INPUT
-    # -------------------------------------------------------------------------
-
-    if query is None:
-        query = ""
-
-    clean_query = str(query).strip()
-
-    if not clean_query:
-        return {
-            "status": "invalid",
-            "ticker": None,
-            "company_name": "",
-            "exchange": None,
-            "quote_type": None,
-            "display_symbol": None,
-            "message": "Please enter a company name or ticker symbol.",
-        }
-
-    # -------------------------------------------------------------------------
-    # CALL RESOLVER
-    # -------------------------------------------------------------------------
-
-    try:
-        resolver_function = getattr(
-            company_resolver,
-            "resolve_company_or_ticker",
-            None,
-        )
-
-        if resolver_function is None:
-            return {
-                "status": "invalid",
-                "ticker": None,
-                "company_name": clean_query,
-                "exchange": None,
-                "quote_type": None,
-                "display_symbol": None,
-                "message": (
-                    "company_resolver.py does not contain "
-                    "resolve_company_or_ticker()."
-                ),
-            }
-
-        result = resolver_function(clean_query)
-
-    except Exception as exc:
-        return {
-            "status": "invalid",
-            "ticker": None,
-            "company_name": clean_query,
-            "exchange": None,
-            "quote_type": None,
-            "display_symbol": None,
-            "message": f"Company resolution failed: {exc}",
-        }
-
-    # -------------------------------------------------------------------------
-    # RESOLVER RETURNED NONE
-    # -------------------------------------------------------------------------
-
-    if result is None:
-        return {
-            "status": "invalid",
-            "ticker": None,
-            "company_name": clean_query,
-            "exchange": None,
-            "quote_type": None,
-            "display_symbol": None,
-            "message": (
-                "Company resolver returned no result. "
-                "Please check company_resolver.py."
-            ),
-        }
-
-    # -------------------------------------------------------------------------
-    # RESOLVER RETURNED WRONG TYPE
-    # -------------------------------------------------------------------------
-
-    if not isinstance(result, dict):
-        return {
-            "status": "invalid",
-            "ticker": None,
-            "company_name": clean_query,
-            "exchange": None,
-            "quote_type": None,
-            "display_symbol": None,
-            "message": (
-                "Company resolver returned an invalid response type."
-            ),
-        }
-
-    # -------------------------------------------------------------------------
-    # EXTRACT STATUS
-    # -------------------------------------------------------------------------
-
-    raw_status = result.get("status")
-
-    # -------------------------------------------------------------------------
-    # MISSING STATUS
-    # -------------------------------------------------------------------------
-
-    if raw_status is None:
-        ticker = result.get("ticker")
-
-        if ticker:
-            raw_status = "valid"
-        else:
-            return {
-                "status": "invalid",
-                "ticker": None,
-                "company_name": result.get(
-                    "company_name",
-                    clean_query,
-                ),
-                "exchange": result.get("exchange"),
-                "quote_type": result.get("quote_type"),
-                "display_symbol": result.get("display_symbol"),
-                "message": result.get(
-                    "message",
-                    "Resolver did not return a valid status.",
-                ),
-            }
-
-    # -------------------------------------------------------------------------
-    # NORMALIZE STATUS
-    # -------------------------------------------------------------------------
-
-    status = str(raw_status).strip().lower()
-
-    # Some implementations may accidentally return values such as:
-    # "VALID", "Valid", etc.
-    #
-    # Normalize them here.
-
-    if status not in {
-        "valid",
-        "private",
-        "invalid",
-    }:
-        return {
-            "status": "invalid",
-            "ticker": None,
-            "company_name": result.get(
-                "company_name",
-                clean_query,
-            ),
-            "exchange": result.get("exchange"),
-            "quote_type": result.get("quote_type"),
-            "display_symbol": result.get("display_symbol"),
-            "message": (
-                f"Invalid resolver status returned: {raw_status}"
-            ),
-        }
-
-    # -------------------------------------------------------------------------
-    # EXTRACT VALUES
-    # -------------------------------------------------------------------------
-
-    ticker = result.get("ticker")
-
-    company_name = result.get(
-        "company_name"
-    ) or clean_query
-
-    exchange = result.get(
-        "exchange"
-    )
-
-    quote_type = result.get(
-        "quote_type"
-    )
-
-    display_symbol = result.get(
-        "display_symbol"
-    )
-
-    # -------------------------------------------------------------------------
-    # VALID RESULT
-    # -------------------------------------------------------------------------
-
-    if status == "valid":
-
-        # A valid company MUST have a ticker.
-        if not ticker:
-            return {
-                "status": "invalid",
-                "ticker": None,
-                "company_name": company_name,
-                "exchange": exchange,
-                "quote_type": quote_type,
-                "display_symbol": display_symbol,
-                "message": (
-                    "Resolver marked the company as valid "
-                    "but did not return a ticker."
-                ),
-            }
-
-        # Build display symbol if resolver did not provide one.
-        if not display_symbol:
-            if exchange:
-                display_symbol = (
-                    f"{ticker} • {exchange}"
-                )
-            else:
-                display_symbol = ticker
-
-        return {
-            "status": "valid",
-            "ticker": str(ticker).strip().upper(),
-            "company_name": company_name,
-            "exchange": exchange or "MARKET",
-            "quote_type": quote_type or "EQUITY",
-            "display_symbol": display_symbol,
-            "message": result.get(
-                "message",
-                "Company resolved successfully.",
-            ),
-        }
-
-    # -------------------------------------------------------------------------
-    # PRIVATE RESULT
-    # -------------------------------------------------------------------------
-
-    if status == "private":
-
-        return {
-            "status": "private",
-            "ticker": None,
-            "company_name": company_name,
-            "exchange": None,
-            "quote_type": None,
-            "display_symbol": None,
-            "message": result.get(
-                "message",
-                f"{company_name} is privately held.",
-            ),
-        }
-
-    # -------------------------------------------------------------------------
-    # INVALID RESULT
-    # -------------------------------------------------------------------------
-
-    return {
-        "status": "invalid",
-        "ticker": None,
-        "company_name": company_name,
-        "exchange": exchange,
-        "quote_type": quote_type,
-        "display_symbol": display_symbol,
-        "message": result.get(
-            "message",
-            f"No publicly traded security found for '{clean_query}'.",
-        ),
-    }
+    return company_resolver.resolve_company_or_ticker(query)
 
 
-
-
-
+@st.cache_data(ttl=3600, show_spinner="Loading prices…")
 def fetch_market_data(
     ticker: str,
     start: datetime.date,
     end: datetime.date,
-) -> Tuple[Optional[pd.DataFrame], Optional[str]]:
-
-    load_fn = (
-        getattr(data_loader, "load_stock_data", None)
-        or getattr(data_loader, "load_market_data", None)
-    )
-
-    if load_fn is None:
-        return None, (
-            "No valid data loader function found in data_loader.py."
-        )
-
-    try:
-
-        result = load_fn(ticker, start, end)
-
-        if isinstance(result, tuple) and len(result) == 2:
-
-            df, error = result
-
-            if error:
-                return None, str(error)
-
-            if df is None:
-                return None, "Data loader returned no market data."
-
-            return df, None
-
-        if isinstance(result, pd.DataFrame):
-
-            if result.empty:
-                return None, (
-                    f"No historical records found for {ticker}."
-                )
-
-            return result, None
-
-        return None, (
-            "Unexpected data format returned from data_loader.py."
-        )
-
-    except Exception as exc:
-        return None, str(exc)
-
-
-def execute_strategy(
-    df: pd.DataFrame,
-    strat_type: str,
-    **kwargs,
 ) -> pd.DataFrame:
+    return data_loader.load_market_data(ticker, start, end)
 
-    if df is None or df.empty:
-        raise ValueError("No market data is available.")
 
-    available_bars = len(df)
+def currency_symbol(code: str) -> str:
+    return CURRENCY_SYMBOLS.get(code, f"{code} ")
 
-    if strat_type == "Moving Average Crossover":
 
-        short_window = int(kwargs.get("short_window", 20))
-        long_window = int(kwargs.get("long_window", 50))
+def tone_class(value: float, invert: bool = False) -> str:
+    if value > 0:
+        return "ql-down" if invert else "ql-up"
+    if value < 0:
+        return "ql-up" if invert else "ql-down"
+    return ""
 
-        if short_window >= long_window:
-            raise ValueError(
-                "Short moving average window must be smaller "
-                "than the long moving average window."
-            )
 
-        minimum_required = long_window + 20
-
-        if available_bars < minimum_required:
-            raise ValueError(
-                f"Insufficient historical data. "
-                f"{available_bars} sessions available; "
-                f"at least {minimum_required} recommended."
-            )
-
-        fn = getattr(
-            strategy,
-            "run_moving_average_crossover",
-            None,
+def metric_strip(cells: List[Tuple[str, str, str]]) -> str:
+    parts = []
+    for label, value, tone in cells:
+        cls = f"ql-num {tone}".strip()
+        parts.append(
+            "<div class='ql-cell'>"
+            f"<div class='ql-label'>{html.escape(label)}</div>"
+            f"<div class='{cls}'>{html.escape(value)}</div>"
+            "</div>"
         )
+    return "<div class='ql-strip'>" + "".join(parts) + "</div>"
 
-        if fn is None:
-            raise ValueError(
-                "run_moving_average_crossover() was not found "
-                "in strategy.py."
-            )
 
-        return fn(
-            df.copy(),
-            short_window=short_window,
-            long_window=long_window,
+def apply_chart_layout(fig: go.Figure, height: int, **extra) -> go.Figure:
+    layout = {**CHART_LAYOUT, "height": height}
+    for axis in ("xaxis", "yaxis"):
+        if axis in extra:
+            layout[axis] = {**CHART_LAYOUT.get(axis, {}), **extra.pop(axis)}
+    layout.update(extra)
+    fig.update_layout(**layout)
+    return fig
+
+
+def run_strategy(df: pd.DataFrame, strategy_type: str, params: Dict[str, int]) -> pd.DataFrame:
+    if strategy_type == "Moving Average Crossover":
+        return strategy.run_moving_average_crossover(
+            df,
+            short_window=params["short_window"],
+            long_window=params["long_window"],
         )
+    return strategy.run_rsi_mean_reversion(
+        df,
+        rsi_period=params["rsi_period"],
+        oversold=params["oversold"],
+        overbought=params["overbought"],
+    )
 
-    if strat_type == "RSI Mean Reversion":
 
-        rsi_period = int(kwargs.get("rsi_period", 14))
-        oversold = int(kwargs.get("oversold", 30))
-        overbought = int(kwargs.get("overbought", 70))
-
-        if oversold >= overbought:
-            raise ValueError(
-                "Oversold threshold must be lower than "
-                "overbought threshold."
-            )
-
-        minimum_required = rsi_period + 20
-
-        if available_bars < minimum_required:
-            raise ValueError(
-                f"Insufficient historical data. "
-                f"{available_bars} sessions available; "
-                f"at least {minimum_required} recommended."
-            )
-
-        fn = getattr(
-            strategy,
-            "run_rsi_mean_reversion",
-            None,
+def price_figure(
+    chart_df: pd.DataFrame,
+    strategy_type: str,
+    params: Dict[str, int],
+) -> go.Figure:
+    fig = go.Figure()
+    fig.add_trace(
+        go.Scatter(
+            x=chart_df.index,
+            y=chart_df["Close"],
+            name="Close",
+            mode="lines",
+            line=dict(color=PRICE, width=1.4),
         )
-
-        if fn is None:
-            raise ValueError(
-                "run_rsi_mean_reversion() was not found "
-                "in strategy.py."
-            )
-
-        return fn(
-            df.copy(),
-            rsi_period=rsi_period,
-            oversold=oversold,
-            overbought=overbought,
-        )
-
-    raise ValueError(f"Unknown strategy: {strat_type}")
-
-
-# =============================================================================
-# METRICS
-# =============================================================================
-
-def calculate_metrics(df: pd.DataFrame) -> Dict[str, Any]:
-
-    if df is None or df.empty:
-        raise ValueError("Cannot calculate metrics from empty data.")
-
-    clean_df = df.copy()
-
-    if "Close" not in clean_df.columns:
-        raise ValueError("Close column is missing from dataset.")
-
-    clean_df["Close"] = pd.to_numeric(
-        clean_df["Close"],
-        errors="coerce",
     )
-
-    clean_df = clean_df.dropna(subset=["Close"])
-
-    if "Daily_Return" not in clean_df.columns:
-        clean_df["Daily_Return"] = (
-            clean_df["Close"]
-            .pct_change()
-            .fillna(0.0)
-        )
-
-    if "Position" not in clean_df.columns:
-        clean_df["Position"] = 0
-
-    if "Strategy_Return" not in clean_df.columns:
-
-        execution_position = (
-            clean_df["Position"]
-            .shift(1)
-            .fillna(0)
-        )
-
-        clean_df["Strategy_Return"] = (
-            execution_position
-            * clean_df["Daily_Return"]
-        )
-
-    strat_ret = clean_df["Strategy_Return"].fillna(0.0)
-    mkt_ret = clean_df["Daily_Return"].fillna(0.0)
-
-    cum_strat = (1 + strat_ret).cumprod()
-    cum_mkt = (1 + mkt_ret).cumprod()
-
-    strategy_return = (
-        float((cum_strat.iloc[-1] - 1) * 100)
-        if len(cum_strat)
-        else 0.0
-    )
-
-    market_return = (
-        float((cum_mkt.iloc[-1] - 1) * 100)
-        if len(cum_mkt)
-        else 0.0
-    )
-
-    excess_return = strategy_return - market_return
-
-    running_max = cum_strat.cummax()
-
-    drawdown = (
-        (cum_strat - running_max)
-        / running_max.replace(0, np.nan)
-    ).fillna(0)
-
-    max_drawdown = (
-        float(drawdown.min() * 100)
-        if len(drawdown)
-        else 0.0
-    )
-
-    execution_position = (
-        clean_df["Position"]
-        .shift(1)
-        .fillna(0)
-    )
-
-    active_mask = execution_position == 1
-
-    active_days = int(active_mask.sum())
-    total_days = len(clean_df)
-
-    market_exposure = (
-        active_days / total_days * 100
-        if total_days
-        else 0.0
-    )
-
-    active_returns = clean_df.loc[
-        active_mask,
-        "Strategy_Return",
-    ]
-
-    active_returns = active_returns[
-        active_returns != 0
-    ]
-
-    win_rate = (
-        float((active_returns > 0).mean() * 100)
-        if len(active_returns)
-        else 0.0
-    )
-
-    position_change = (
-        clean_df["Position"]
-        .diff()
-        .fillna(0)
-    )
-
-    trade_count = int(
-        (position_change > 0).sum()
-    )
-
-    has_trades = trade_count > 0
-
-    tail_20 = mkt_ret.tail(20)
-
-    vol_20d = (
-        float(tail_20.std() * 100)
-        if len(tail_20) > 1
-        else 0.0
-    )
-
-    vol_20d_annualized = (
-        vol_20d * np.sqrt(252)
-    )
-
-    latest_price = float(
-        clean_df["Close"].iloc[-1]
-    )
-
-    daily_change = (
-        float(mkt_ret.iloc[-1] * 100)
-        if len(mkt_ret)
-        else 0.0
-    )
-
-    clean_df["Cum_Strategy"] = (
-        cum_strat - 1
-    ) * 100
-
-    clean_df["Cum_Market"] = (
-        cum_mkt - 1
-    ) * 100
-
-    clean_df["Drawdown_Pct"] = (
-        drawdown * 100
-    )
-
-    # Determine no-trade reason
-    no_trade_reason = None
-    if not has_trades:
-        if active_days == 0:
-            no_trade_reason = (
-                "The strategy generated no active positions "
-                "during the selected period."
-            )
-        else:
-            no_trade_reason = (
-                "The strategy did not generate a completed "
-                "entry signal during the selected period."
-            )
-
-    return {
-        "df": clean_df,
-        "latest_price": latest_price,
-        "daily_change": daily_change,
-        "vol_20d": vol_20d,
-        "vol_20d_annualized": vol_20d_annualized,
-        "strategy_return": strategy_return,
-        "market_return": market_return,
-        "excess_return": excess_return,
-        "max_drawdown": max_drawdown,
-        "win_rate": win_rate,
-        "active_days": active_days,
-        "total_days": total_days,
-        "market_exposure": market_exposure,
-        "trade_count": trade_count,
-        "has_trades": has_trades,
-        "no_trade_reason": no_trade_reason,
-        "valid_performance_comparison": (
-            has_trades and active_days > 0
-        ),
-    }
-
-
-# =============================================================================
-# SIDEBAR
-# =============================================================================
-
-with st.sidebar:
-
-    st.html(
-        """
-        <div class="sidebar-header">
-            <div class="sidebar-logo">Q</div>
-            <div class="sidebar-title">QUANTLAB</div>
-        </div>
-        """
-    )
-
-    user_search = st.text_input(
-        "Search Instrument",
-        value="Apple",
-        placeholder="e.g. Apple, Tesla, Reliance, SPY...",
-        help=(
-            "Search for publicly traded companies, ETFs, "
-            "or enter a ticker symbol."
-        ),
-    )
-
-    resolved = resolve_asset(user_search)
-
-    resolution_status = str(
-    resolved.get("status", "invalid")
-).strip().lower()
-
-    if resolution_status == "private":
-
-        st.warning(
-            f"🏢 {resolved.get('message')}"
-        )
-
-        st.info(
-            "QuantLab currently supports publicly traded "
-            "equities and ETFs."
-        )
-
-        st.stop()
-
-    if resolution_status == "invalid":
-
-        st.error(
-            f"Company Resolution Error: "
-            f"{resolved.get('message')}"
-        )
-
-        st.stop()
-
-    if resolution_status != "valid":
-
-        st.error(
-            f"Unexpected company resolution response: "
-            f"{resolution_status}"
-        )
-
-        st.stop()
-
-    ticker_symbol = resolved.get("ticker")
-
-    company_name = resolved.get(
-        "company_name",
-        ticker_symbol,
-    )
-
-    display_symbol = resolved.get(
-        "display_symbol",
-        ticker_symbol,
-    )
-
-    if not ticker_symbol:
-
-        st.error(
-            "Resolver returned no ticker symbol."
-        )
-
-        st.stop()
-
-    st.html(
-        f"""
-        <div class="asset-pill">
-            <div class="asset-name">
-                {company_name}
-            </div>
-
-            <div class="asset-ticker">
-                {display_symbol}
-            </div>
-        </div>
-        """
-    )
-
-    # -------------------------------------------------------------------------
-    # DATES
-    # -------------------------------------------------------------------------
-
-    default_end = datetime.date.today()
-
-    default_start = (
-        default_end
-        - datetime.timedelta(days=365 * 3)
-    )
-
-    c_d1, c_d2 = st.columns(2)
-
-    with c_d1:
-        start_date = st.date_input(
-            "Start Date",
-            value=default_start,
-        )
-
-    with c_d2:
-        end_date = st.date_input(
-            "End Date",
-            value=default_end,
-        )
-
-    if start_date >= end_date:
-
-        st.error(
-            "Start date must precede end date."
-        )
-
-        st.stop()
-
-    # -------------------------------------------------------------------------
-    # STRATEGY
-    # -------------------------------------------------------------------------
-
-    st.html(
-        """
-        <div style="
-            font-size:0.75rem;
-            text-transform:uppercase;
-            letter-spacing:0.06em;
-            color:#94a3b8;
-            margin-bottom:0.5rem;
-            font-weight:600;
-        ">
-            Model Selection
-        </div>
-        """
-    )
-
-    strategy_type = st.selectbox(
-        "Strategy",
-        [
-            "Moving Average Crossover",
-            "RSI Mean Reversion",
-        ],
-    )
-
-    strategy_kwargs = {}
 
     if strategy_type == "Moving Average Crossover":
-
-        c_w1, c_w2 = st.columns(2)
-
-        with c_w1:
-            short_w = st.number_input(
-                "Short Window",
-                min_value=3,
-                max_value=150,
-                value=20,
-                step=1,
+        if "SMA_Short" in chart_df.columns:
+            fig.add_trace(
+                go.Scatter(
+                    x=chart_df.index,
+                    y=chart_df["SMA_Short"],
+                    name=f"SMA {params['short_window']}",
+                    mode="lines",
+                    line=dict(color=SMA_SHORT, width=1.1),
+                )
+            )
+        if "SMA_Long" in chart_df.columns:
+            fig.add_trace(
+                go.Scatter(
+                    x=chart_df.index,
+                    y=chart_df["SMA_Long"],
+                    name=f"SMA {params['long_window']}",
+                    mode="lines",
+                    line=dict(color=SMA_LONG, width=1.1),
+                )
             )
 
-        with c_w2:
-            long_w = st.number_input(
-                "Long Window",
-                min_value=5,
-                max_value=300,
-                value=50,
-                step=1,
+    if "Buy_Signal" in chart_df.columns:
+        buys = chart_df[chart_df["Buy_Signal"].notna()]
+        if not buys.empty:
+            fig.add_trace(
+                go.Scatter(
+                    x=buys.index,
+                    y=buys["Buy_Signal"],
+                    name="Buy",
+                    mode="markers",
+                    marker=dict(symbol="triangle-up", size=9, color=BUY),
+                )
             )
 
-        if short_w >= long_w:
-
-            st.error(
-                "Short window must be smaller than "
-                "Long window."
+    if "Exit_Signal" in chart_df.columns:
+        exits = chart_df[chart_df["Exit_Signal"].notna()]
+        if not exits.empty:
+            fig.add_trace(
+                go.Scatter(
+                    x=exits.index,
+                    y=exits["Exit_Signal"],
+                    name="Exit",
+                    mode="markers",
+                    marker=dict(symbol="triangle-down", size=9, color=EXIT),
+                )
             )
 
-            st.stop()
+    return apply_chart_layout(fig, 420)
 
-        strategy_kwargs = {
-            "short_window": int(short_w),
-            "long_window": int(long_w),
-        }
 
-    else:
-
-        rsi_p = st.number_input(
-            "RSI Period",
-            min_value=2,
-            max_value=50,
-            value=14,
-            step=1,
-        )
-
-        c_r1, c_r2 = st.columns(2)
-
-        with c_r1:
-            oversold_th = st.number_input(
-                "Oversold",
-                min_value=5,
-                max_value=45,
-                value=30,
-                step=5,
-            )
-
-        with c_r2:
-            overbought_th = st.number_input(
-                "Overbought",
-                min_value=55,
-                max_value=95,
-                value=70,
-                step=5,
-            )
-
-        if oversold_th >= overbought_th:
-
-            st.error(
-                "Oversold must be lower than "
-                "Overbought."
-            )
-
-            st.stop()
-
-        strategy_kwargs = {
-            "rsi_period": int(rsi_p),
-            "oversold": int(oversold_th),
-            "overbought": int(overbought_th),
-        }
-
-
-# =============================================================================
-# DATA INGESTION
-# =============================================================================
-
-data_df, fetch_err = fetch_market_data(
-    ticker=ticker_symbol,
-    start=start_date,
-    end=end_date,
-)
-
-if fetch_err:
-
-    st.error(
-        f"Market Data Error: {fetch_err}"
-    )
-
-    st.stop()
-
-if data_df is None or data_df.empty:
-
-    st.error(
-        "No market data was returned for the "
-        "selected period."
-    )
-
-    st.stop()
-
-
-# =============================================================================
-# NORMALIZE DATA
-# =============================================================================
-
-data_df = data_df.copy()
-
-if isinstance(data_df.columns, pd.MultiIndex):
-
-    data_df.columns = (
-        data_df.columns.get_level_values(0)
-    )
-
-COLUMN_MAPPING = {
-    "Close_Price": "Close",
-    "close_price": "Close",
-    "CLOSE": "Close",
-    "close": "Close",
-}
-
-data_df.rename(
-    columns=COLUMN_MAPPING,
-    inplace=True,
-)
-
-if "Close" not in data_df.columns:
-
-    st.error(
-        "Market Data Error: "
-        "The dataset does not contain a Close column."
-    )
-
-    st.write(
-        "Available columns:",
-        list(data_df.columns),
-    )
-
-    st.stop()
-
-data_df["Close"] = pd.to_numeric(
-    data_df["Close"],
-    errors="coerce",
-)
-
-data_df = data_df.dropna(
-    subset=["Close"]
-)
-
-data_df = data_df.sort_index()
-
-if "Daily_Return" not in data_df.columns:
-
-    data_df["Daily_Return"] = (
-        data_df["Close"]
-        .pct_change()
-        .fillna(0)
-    )
-
-
-# =============================================================================
-# STRATEGY EXECUTION
-# =============================================================================
-
-try:
-
-    processed_df = execute_strategy(
-        data_df,
-        strategy_type,
-        **strategy_kwargs,
-    )
-
-except Exception as strat_err:
-
-    st.error(
-        f"Strategy Execution Failure: {str(strat_err)}"
-    )
-
-    st.info(
-        "Tip: Increase the historical date range "
-        "or reduce the indicator window."
-    )
-
-    st.stop()
-
-if processed_df is None or processed_df.empty:
-
-    st.error(
-        "Strategy returned no processed data."
-    )
-
-    st.stop()
-
-
-# =============================================================================
-# PERFORMANCE METRICS
-# =============================================================================
-
-try:
-
-    perf_metrics = calculate_metrics(
-        processed_df
-    )
-
-    chart_df = perf_metrics["df"]
-
-except Exception as met_err:
-
-    st.error(
-        f"Metrics Engine Failure: {str(met_err)}"
-    )
-
-    st.stop()
-
-
-
-
-# =============================================================================
-# HEADER
-# =============================================================================
-
-if chart_df.empty:
-    st.error(
-        "Metrics engine returned empty data."
-    )
-    st.stop()
-
-start_label = pd.Timestamp(
-    chart_df.index[0]
-).strftime("%b %Y")
-
-end_label = pd.Timestamp(
-    chart_df.index[-1]
-).strftime("%b %Y")
-
-
-st.html(
-    f"""
-    <div class="terminal-topbar">
-
-        <div>
-
-            <div style="
-                font-size:0.75rem;
-                text-transform:uppercase;
-                color:#64748b;
-                margin-bottom:2px;
-            ">
-                Strategy Backtest • {strategy_type}
-            </div>
-
-            <div class="terminal-title-h1">
-                {company_name}
-            </div>
-
-            <div class="terminal-symbol-meta">
-                {display_symbol}
-            </div>
-
-        </div>
-
-        <div class="date-range-badge">
-            {start_label} — {end_label}
-        </div>
-
-    </div>
-    """
-)
-
-
-# =============================================================================
-# MARKET OVERVIEW
-# =============================================================================
-
-curr_sym = (
-    "₹"
-    if ticker_symbol.endswith(".NS")
-    or ticker_symbol.endswith(".BO")
-    else "$"
-)
-
-chg_cls = (
-    "pos-text"
-    if perf_metrics["daily_change"] >= 0
-    else "neg-text"
-)
-
-
-st.html(
-    f"""
-    <div class="metric-grid">
-
-        <div class="terminal-card">
-            <div class="card-label">
-                Latest Close
-            </div>
-
-            <div class="card-value">
-                {curr_sym}{perf_metrics["latest_price"]:,.2f}
-            </div>
-        </div>
-
-        <div class="terminal-card">
-            <div class="card-label">
-                Daily Change
-            </div>
-
-            <div class="card-value {chg_cls}">
-                {perf_metrics["daily_change"]:+.2f}%
-            </div>
-        </div>
-
-        <div class="terminal-card">
-            <div class="card-label">
-                20-Day Volatility
-            </div>
-
-            <div class="card-value">
-                {perf_metrics["vol_20d"]:.2f}%
-            </div>
-        </div>
-
-        <div class="terminal-card">
-            <div class="card-label">
-                Data Points
-            </div>
-
-            <div class="card-value">
-                {perf_metrics["total_days"]:,}
-            </div>
-        </div>
-
-    </div>
-    """
-)
-
-
-# =============================================================================
-# PRICE CHART
-# =============================================================================
-
-st.html(
-    f"""
-    <div class="chart-container-card">
-        <div class="chart-title">
-            {company_name} — Price & Trade Signals
-        </div>
-    """
-)
-
-fig_price = go.Figure()
-
-fig_price.add_trace(
-    go.Scatter(
-        x=chart_df.index,
-        y=chart_df["Close"],
-        mode="lines",
-        name="Close Price",
-    )
-)
-
-if strategy_type == "Moving Average Crossover":
-
-    if "SMA_Short" in chart_df.columns:
-
-        fig_price.add_trace(
-            go.Scatter(
-                x=chart_df.index,
-                y=chart_df["SMA_Short"],
-                mode="lines",
-                name=f"SMA {strategy_kwargs['short_window']}",
-            )
-        )
-
-    if "SMA_Long" in chart_df.columns:
-
-        fig_price.add_trace(
-            go.Scatter(
-                x=chart_df.index,
-                y=chart_df["SMA_Long"],
-                mode="lines",
-                name=f"SMA {strategy_kwargs['long_window']}",
-            )
-        )
-
-if "Buy_Signal" in chart_df.columns:
-
-    buys = chart_df[
-        chart_df["Buy_Signal"].notna()
-    ]
-
-    if not buys.empty:
-
-        fig_price.add_trace(
-            go.Scatter(
-                x=buys.index,
-                y=buys["Buy_Signal"],
-                mode="markers",
-                name="Buy Signal",
-                marker=dict(
-                    symbol="triangle-up",
-                    size=10,
-                ),
-            )
-        )
-
-if "Exit_Signal" in chart_df.columns:
-
-    exits = chart_df[
-        chart_df["Exit_Signal"].notna()
-    ]
-
-    if not exits.empty:
-
-        fig_price.add_trace(
-            go.Scatter(
-                x=exits.index,
-                y=exits["Exit_Signal"],
-                mode="markers",
-                name="Exit Signal",
-                marker=dict(
-                    symbol="triangle-down",
-                    size=10,
-                ),
-            )
-        )
-
-fig_price.update_layout(
-    height=430,
-    margin=dict(
-        l=0,
-        r=0,
-        t=20,
-        b=0,
-    ),
-    paper_bgcolor="rgba(0,0,0,0)",
-    plot_bgcolor="rgba(0,0,0,0)",
-    hovermode="x unified",
-    xaxis=dict(
-        showgrid=True,
-    ),
-    yaxis=dict(
-        showgrid=True,
-        side="right",
-    ),
-)
-
-st.plotly_chart(
-    fig_price,
-    use_container_width=True,
-    config={
-        "displayModeBar": False,
-    },
-)
-
-st.html("</div>")
-
-
-# =============================================================================
-# RSI CHART
-# =============================================================================
-
-if (
-    strategy_type == "RSI Mean Reversion"
-    and "RSI" in chart_df.columns
-):
-
-    st.html(
-        """
-        <div class="chart-container-card">
-            <div class="chart-title">
-                Relative Strength Index
-            </div>
-        """
-    )
-
-    fig_rsi = go.Figure()
-
-    fig_rsi.add_trace(
+def rsi_figure(chart_df: pd.DataFrame, params: Dict[str, int]) -> go.Figure:
+    fig = go.Figure()
+    fig.add_trace(
         go.Scatter(
             x=chart_df.index,
             y=chart_df["RSI"],
-            mode="lines",
             name="RSI",
+            mode="lines",
+            line=dict(color=RSI_LINE, width=1.3),
         )
     )
-
-    fig_rsi.add_hline(
-        y=strategy_kwargs["overbought"]
-    )
-
-    fig_rsi.add_hline(
-        y=strategy_kwargs["oversold"]
-    )
-
-    fig_rsi.update_layout(
-        height=220,
-        paper_bgcolor="rgba(0,0,0,0)",
-        plot_bgcolor="rgba(0,0,0,0)",
-        yaxis=dict(
-            range=[0, 100]
-        ),
-    )
-
-    st.plotly_chart(
-        fig_rsi,
-        use_container_width=True,
-        config={
-            "displayModeBar": False,
-        },
-    )
-
-    st.html("</div>")
+    fig.add_hline(y=params["overbought"], line=dict(color=EXIT, width=1, dash="dot"))
+    fig.add_hline(y=params["oversold"], line=dict(color=BUY, width=1, dash="dot"))
+    return apply_chart_layout(fig, 220, yaxis=dict(range=[0, 100]))
 
 
-# =============================================================================
-# STRATEGY RESULTS
-# =============================================================================
-
-strat_cls = (
-    "pos-text"
-    if perf_metrics["strategy_return"] >= 0
-    else "neg-text"
-)
-
-mkt_cls = (
-    "pos-text"
-    if perf_metrics["market_return"] >= 0
-    else "neg-text"
-)
-
-
-st.html(
-    """
-    <div class="chart-title">
-        Strategy Backtest Results
-    </div>
-    """
-)
-
-
-st.html(
-    f"""
-    <div class="metric-grid">
-
-        <div class="terminal-card">
-            <div class="card-label">
-                Strategy Return
-            </div>
-
-            <div class="card-value {strat_cls}">
-                {perf_metrics["strategy_return"]:+.2f}%
-            </div>
-        </div>
-
-        <div class="terminal-card">
-            <div class="card-label">
-                Buy & Hold
-            </div>
-
-            <div class="card-value {mkt_cls}">
-                {perf_metrics["market_return"]:+.2f}%
-            </div>
-        </div>
-
-        <div class="terminal-card">
-            <div class="card-label">
-                Maximum Drawdown
-            </div>
-
-            <div class="card-value neg-text">
-                {perf_metrics["max_drawdown"]:.2f}%
-            </div>
-        </div>
-
-        <div class="terminal-card">
-            <div class="card-label">
-                Win Rate
-            </div>
-
-            <div class="card-value">
-                {perf_metrics["win_rate"]:.2f}%
-            </div>
-        </div>
-
-    </div>
-    """
-)
-
-
-# =============================================================================
-# PERFORMANCE CHARTS
-# =============================================================================
-
-left_col, right_col = st.columns(2)
-
-
-with left_col:
-
-    fig_cum = go.Figure()
-
-    fig_cum.add_trace(
+def equity_figure(chart_df: pd.DataFrame) -> go.Figure:
+    fig = go.Figure()
+    fig.add_trace(
         go.Scatter(
             x=chart_df.index,
             y=chart_df["Cum_Strategy"],
-            mode="lines",
             name="Strategy",
+            mode="lines",
+            line=dict(color=STRATEGY, width=1.5),
         )
     )
-
-    fig_cum.add_trace(
+    fig.add_trace(
         go.Scatter(
             x=chart_df.index,
             y=chart_df["Cum_Market"],
+            name="Buy & hold",
             mode="lines",
-            name="Buy & Hold",
+            line=dict(color=BENCHMARK, width=1.3),
         )
     )
-
-    fig_cum.update_layout(
-        title="Cumulative Performance",
-        height=300,
-        paper_bgcolor="rgba(0,0,0,0)",
-        plot_bgcolor="rgba(0,0,0,0)",
-        yaxis=dict(
-            ticksuffix="%"
-        ),
-    )
-
-    st.plotly_chart(
-        fig_cum,
-        use_container_width=True,
-    )
+    return apply_chart_layout(fig, 320, yaxis=dict(ticksuffix="%"))
 
 
-with right_col:
-
-    fig_dd = go.Figure()
-
-    fig_dd.add_trace(
+def drawdown_figure(chart_df: pd.DataFrame) -> go.Figure:
+    fig = go.Figure()
+    fig.add_trace(
         go.Scatter(
             x=chart_df.index,
             y=chart_df["Drawdown_Pct"],
+            name="Drawdown",
             mode="lines",
             fill="tozeroy",
-            name="Drawdown",
+            line=dict(color=DRAWDOWN, width=1.2),
+            fillcolor="rgba(163, 59, 50, 0.14)",
         )
     )
+    return apply_chart_layout(fig, 320, yaxis=dict(ticksuffix="%"))
 
-    fig_dd.update_layout(
-        title="Strategy Drawdown",
-        height=300,
-        paper_bgcolor="rgba(0,0,0,0)",
-        plot_bgcolor="rgba(0,0,0,0)",
-        yaxis=dict(
-            ticksuffix="%"
-        ),
+
+today = datetime.date.today()
+default_start = today - datetime.timedelta(days=365 * 3)
+
+with st.sidebar:
+    st.markdown('<p class="ql-brand">QuantLab</p>', unsafe_allow_html=True)
+
+    query = st.text_input(
+        "Company or ticker",
+        value="AAPL",
+        placeholder="AAPL, Reliance, SPY",
     )
 
-    st.plotly_chart(
-        fig_dd,
-        use_container_width=True,
+    resolved: Optional[Dict[str, Any]] = None
+    if query.strip():
+        resolved = resolve_asset(query.strip())
+        status = str(resolved.get("status", "invalid")).lower()
+        if status == "valid":
+            st.caption(
+                f"{resolved.get('ticker')} · {resolved.get('exchange')} · "
+                f"{resolved.get('currency', 'USD')}"
+            )
+        elif status == "private":
+            st.warning(resolved.get("message", "That company is private."))
+        else:
+            st.error(resolved.get("message", "Could not resolve that name."))
+    else:
+        st.caption("Enter a listed company or ticker.")
+
+    from_col, to_col = st.columns(2)
+    with from_col:
+        start_date = st.date_input(
+            "From",
+            value=default_start,
+            min_value=datetime.date(1990, 1, 1),
+            max_value=today,
+        )
+    with to_col:
+        end_date = st.date_input(
+            "To",
+            value=today,
+            min_value=datetime.date(1990, 1, 1),
+            max_value=today,
+        )
+
+    strategy_type = st.selectbox(
+        "Strategy",
+        ["Moving Average Crossover", "RSI Mean Reversion"],
     )
 
+    params: Dict[str, int] = {}
+    params_ok = True
 
-# =============================================================================
-# RESEARCH SUMMARY
-# =============================================================================
+    if strategy_type == "Moving Average Crossover":
+        short_col, long_col = st.columns(2)
+        with short_col:
+            short_w = st.number_input("Short SMA", min_value=3, max_value=150, value=20, step=1)
+        with long_col:
+            long_w = st.number_input("Long SMA", min_value=5, max_value=300, value=50, step=1)
+        if short_w >= long_w:
+            st.error("Short SMA must be below the long SMA.")
+            params_ok = False
+        params = {"short_window": int(short_w), "long_window": int(long_w)}
+    else:
+        rsi_p = st.number_input("RSI period", min_value=2, max_value=50, value=14, step=1)
+        over_col, under_col = st.columns(2)
+        with over_col:
+            oversold = st.number_input("Oversold", min_value=5, max_value=45, value=30, step=5)
+        with under_col:
+            overbought = st.number_input("Overbought", min_value=55, max_value=95, value=70, step=5)
+        if oversold >= overbought:
+            st.error("Oversold must be below overbought.")
+            params_ok = False
+        params = {
+            "rsi_period": int(rsi_p),
+            "oversold": int(oversold),
+            "overbought": int(overbought),
+        }
 
-st.html(
-    """
-    <div class="chart-container-card">
-        <div class="chart-title">
-            Quantitative Research Summary
-        </div>
-    """
-)
+if start_date >= end_date:
+    st.error("Start date must be before the end date.")
+    st.stop()
 
+if not resolved or resolved.get("status") != "valid" or not params_ok:
+    st.info("Pick a listed ticker and valid parameters to run a backtest.")
+    st.stop()
 
-if not perf_metrics["has_trades"]:
+ticker = resolved["ticker"]
+company_name = resolved.get("company_name") or ticker
+currency = resolved.get("currency") or "USD"
 
-    perf_text = (
-        f"The <b>{strategy_type}</b> strategy generated "
-        f"<b>no valid trades</b> during the selected period."
-    )
+try:
+    raw_df = fetch_market_data(ticker, start_date, end_date)
+    price_df, currency = data_loader.normalize_quote_currency(raw_df, currency)
+except Exception as exc:
+    st.error(str(exc))
+    st.stop()
 
-    risk_text = (
-        f"The strategy maintained exposure for "
-        f"<b>{perf_metrics['active_days']}</b> of "
-        f"<b>{perf_metrics['total_days']}</b> sessions."
-    )
+if price_df.empty or "Close" not in price_df.columns:
+    st.error("No close prices in that range.")
+    st.stop()
 
-    signal_text = (
-        "Consider selecting a longer historical period "
-        "or adjusting the strategy parameters."
-    )
+try:
+    processed = run_strategy(price_df, strategy_type, params)
+    perf = metrics.compute_performance_metrics(processed)
+    chart_df = perf["df"]
+    trades = metrics.build_trade_log(processed)
+except Exception as exc:
+    st.error(str(exc))
+    st.caption("Widen the date range or shorten the indicator windows.")
+    st.stop()
 
-else:
+symbol = currency_symbol(currency)
+start_label = pd.Timestamp(chart_df.index[0]).strftime("%d %b %Y")
+end_label = pd.Timestamp(chart_df.index[-1]).strftime("%d %b %Y")
 
-    excess = perf_metrics["excess_return"]
-
-    performance_direction = (
-        "outperformed"
-        if excess >= 0
-        else "underperformed"
-    )
-
-    perf_text = (
-        f"The <b>{strategy_type}</b> strategy returned "
-        f"<b>{perf_metrics['strategy_return']:+.2f}%</b> and "
-        f"{performance_direction} buy-and-hold by "
-        f"<b>{abs(excess):.2f}%</b>."
-    )
-
-    risk_text = (
-        f"Maximum drawdown reached "
-        f"<b>{perf_metrics['max_drawdown']:.2f}%</b>, "
-        f"with active exposure across "
-        f"<b>{perf_metrics['active_days']}</b> sessions."
-    )
-
-    signal_text = (
-        f"The strategy achieved a "
-        f"<b>{perf_metrics['win_rate']:.2f}%</b> "
-        f"positive return rate during active periods."
-    )
-
-
-st.html(
+st.markdown(
     f"""
-    <div class="insight-card">
-        <div class="insight-title">
-            Performance Attribution
+    <div class="ql-head">
+      <div>
+        <h1 class="ql-name">{html.escape(str(company_name))}</h1>
+        <div class="ql-meta">
+          {html.escape(str(ticker))} · {html.escape(str(resolved.get("exchange")))} ·
+          {html.escape(str(currency))} · {html.escape(strategy_type)}
         </div>
-
-        <div class="insight-body">
-            {perf_text}
-        </div>
+      </div>
+      <div class="ql-range">{html.escape(start_label)} – {html.escape(end_label)}</div>
     </div>
-
-    <div class="insight-card">
-        <div class="insight-title">
-            Risk & Drawdown Exposure
-        </div>
-
-        <div class="insight-body">
-            {risk_text}
-        </div>
-    </div>
-
-    <div class="insight-card">
-        <div class="insight-title">
-            Signal Quality
-        </div>
-
-        <div class="insight-body">
-            {signal_text}
-        </div>
-    </div>
-    """
+    """,
+    unsafe_allow_html=True,
 )
 
-st.html("</div>")
+st.markdown(
+    metric_strip(
+        [
+            (
+                "Last",
+                f"{symbol}{perf['latest_price']:,.2f}  {perf['daily_change']:+.2f}%",
+                tone_class(perf["daily_change"]),
+            ),
+            ("Strategy", f"{perf['strategy_return']:+.1f}%", tone_class(perf["strategy_return"])),
+            ("Buy & hold", f"{perf['market_return']:+.1f}%", tone_class(perf["market_return"])),
+            ("Drawdown", f"{perf['max_drawdown']:.1f}%", "ql-down"),
+            ("Sharpe", f"{perf['sharpe']:.2f}", tone_class(perf["sharpe"])),
+            ("Win rate", f"{perf['win_rate']:.1f}%", ""),
+            ("Trades", f"{perf['trade_count']}", ""),
+            ("20-day vol", f"{perf['vol_20d']:.1f}%", ""),
+        ]
+    ),
+    unsafe_allow_html=True,
+)
 
+if not perf["has_trades"]:
+    st.markdown(
+        f"<p class='ql-note'>{html.escape(perf['no_trade_reason'] or 'No trades in this window.')}</p>",
+        unsafe_allow_html=True,
+    )
+elif not perf["valid_performance_comparison"]:
+    st.markdown(
+        "<p class='ql-note'>Not enough active days to compare against buy-and-hold.</p>",
+        unsafe_allow_html=True,
+    )
 
-# =============================================================================
-# METHODOLOGY
-# =============================================================================
+price_tab, performance_tab, trades_tab = st.tabs(["Price", "Performance", "Trades"])
 
-with st.expander(
-    "Methodology, Limitations & Risk Disclaimers"
-):
+with price_tab:
+    st.plotly_chart(
+        price_figure(chart_df, strategy_type, params),
+        use_container_width=True,
+        config=PLOT_CONFIG,
+    )
+    if strategy_type == "RSI Mean Reversion" and "RSI" in chart_df.columns:
+        st.plotly_chart(
+            rsi_figure(chart_df, params),
+            use_container_width=True,
+            config=PLOT_CONFIG,
+        )
 
+with performance_tab:
+    left, right = st.columns(2)
+    with left:
+        st.plotly_chart(
+            equity_figure(chart_df),
+            use_container_width=True,
+            config=PLOT_CONFIG,
+        )
+    with right:
+        st.plotly_chart(
+            drawdown_figure(chart_df),
+            use_container_width=True,
+            config=PLOT_CONFIG,
+        )
+    st.markdown(
+        f"<p class='ql-note'>Exposed {perf['active_days']} of {perf['total_days']} "
+        f"sessions ({perf['market_exposure']:.1f}%). "
+        "Yesterday’s position on today’s move. No costs or slippage.</p>",
+        unsafe_allow_html=True,
+    )
+
+with trades_tab:
+    if trades.empty:
+        st.caption("No completed or open trades to list.")
+    else:
+        display = trades.copy()
+        display["Entry"] = pd.to_datetime(display["Entry"]).dt.strftime("%Y-%m-%d")
+        display["Exit"] = display["Exit"].map(
+            lambda value: value if value == "Open" else pd.Timestamp(value).strftime("%Y-%m-%d")
+        )
+        st.dataframe(
+            display,
+            use_container_width=True,
+            hide_index=True,
+            column_config={
+                "Entry price": st.column_config.NumberColumn(format=f"{symbol}%.2f"),
+                "Exit price": st.column_config.NumberColumn(format=f"{symbol}%.2f"),
+                "Return %": st.column_config.NumberColumn(format="%+.2f%%"),
+            },
+        )
+
+with st.expander("How returns are calculated"):
     st.markdown(
         """
-### Look-Ahead Bias Prevention
+Strategy return on day *t* uses the position from day *t−1*:
 
-Strategy returns use lagged execution:
+`R_strategy(t) = Position(t-1) × R_asset(t)`
 
-`Strategy Return(t) = Position(t-1) × Asset Return(t)`
-
-This prevents signals from benefiting from information
-that would not have been available at execution time.
-
-### Limitations
-
-- Technical indicators and rule-based strategies only.
-- Transaction costs, taxes, slippage, and liquidity are excluded.
-- Historical performance does not guarantee future results.
-- Market data quality depends on the external data provider.
-- Results are hypothetical historical backtests.
+Prices are split- and dividend-adjusted. London pence quotes are shown in pounds.
+This is a research backtest, not advice.
         """
     )
-
-
-# =============================================================================
-# FOOTER
-# =============================================================================
-
-st.html(
-    """
-    <div style="
-        text-align:center;
-        font-size:0.76rem;
-        color:#64748b;
-        margin-top:30px;
-        padding-top:15px;
-        border-top:1px solid #1e293b;
-    ">
-        QuantLab is designed for quantitative research and educational
-        purposes. Historical performance does not guarantee future results.
-        This platform does not constitute investment advice.
-    </div>
-    """
-)

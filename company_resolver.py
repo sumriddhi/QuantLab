@@ -14,7 +14,6 @@ Resolution pipeline:
 """
 
 from typing import Optional, Dict, Any
-import yfinance as yf
 
 
 # =========================================================
@@ -32,7 +31,6 @@ PRIVATE_COMPANIES = {
     "revolut": "Revolut",
     "anduril": "Anduril",
     "anthropic": "Anthropic",
-    "figma": "Figma",
     "shein": "SHEIN",
     "bytedance": "ByteDance",
     "tiktok": "ByteDance / TikTok",
@@ -76,6 +74,7 @@ COMPANY_ALIASES = {
     "coinbase": "COIN",
     "shopify": "SHOP",
     "zoom": "ZM",
+    "figma": "FIG",
 
     # US FINANCIAL
     "jpmorgan": "JPM",
@@ -209,7 +208,8 @@ def _response(
     company_name: str = "",
     exchange: str = "MARKET",
     quote_type: str = "EQUITY",
-    message: str = ""
+    currency: str = "USD",
+    message: str = "",
 ) -> Dict[str, Any]:
 
     return {
@@ -218,13 +218,20 @@ def _response(
         "company_name": company_name,
         "exchange": exchange,
         "quote_type": quote_type,
-        "display_symbol": (
-            f"{ticker} • {exchange}"
-            if ticker
-            else ""
-        ),
-        "message": message
+        "currency": currency or "USD",
+        "display_symbol": f"{ticker} · {exchange}" if ticker else "",
+        "message": message,
     }
+
+
+def _looks_like_ticker(query: str) -> bool:
+    """True for symbols like AAPL, BRK-B, RELIANCE.NS — not multi-word names."""
+
+    token = query.strip()
+    if not token or " " in token or len(token) > 14:
+        return False
+    body = token.replace(".", "").replace("-", "")
+    return bool(body) and body.isalnum()
 
 
 # =========================================================
@@ -249,6 +256,7 @@ def _validate_ticker(
         return None
 
     try:
+        import yfinance as yf
 
         ticker_obj = yf.Ticker(ticker)
 
@@ -261,34 +269,31 @@ def _validate_ticker(
             return None
 
         company_name = ticker
-
         exchange = "MARKET"
-
         quote_type = "EQUITY"
+        currency = "USD"
 
         try:
+            fast = ticker_obj.fast_info
+            currency = getattr(fast, "currency", None) or currency
+        except Exception:
+            pass
 
+        try:
             info = ticker_obj.info
-
             if isinstance(info, dict):
-
                 company_name = (
                     info.get("longName")
                     or info.get("shortName")
                     or ticker
                 )
-
                 exchange = (
                     info.get("exchange")
                     or info.get("fullExchangeName")
                     or "MARKET"
                 )
-
-                quote_type = (
-                    info.get("quoteType")
-                    or "EQUITY"
-                )
-
+                quote_type = info.get("quoteType") or "EQUITY"
+                currency = info.get("currency") or currency
         except Exception:
             pass
 
@@ -298,7 +303,8 @@ def _validate_ticker(
             company_name=str(company_name),
             exchange=str(exchange),
             quote_type=str(quote_type),
-            message="Company resolved successfully."
+            currency=str(currency or "USD"),
+            message="Company resolved successfully.",
         )
 
     except Exception:
@@ -314,6 +320,7 @@ def _search_yahoo(
 ) -> Optional[Dict[str, Any]]:
 
     try:
+        import yfinance as yf
 
         search = yf.Search(
             query,
@@ -456,13 +463,10 @@ def resolve_company_or_ticker(
     # DIRECT TICKER
     # =====================================================
 
-    direct_ticker = clean_query.upper()
-
-    result = _validate_ticker(direct_ticker)
-
-    if result:
-        return result
-
+    if _looks_like_ticker(clean_query):
+        result = _validate_ticker(clean_query.upper())
+        if result:
+            return result
 
     # =====================================================
     # YAHOO SEARCH
@@ -472,81 +476,6 @@ def resolve_company_or_ticker(
 
     if result:
         return result
-
-
-    # =====================================================
-    # INTERNATIONAL EXCHANGE SUFFIXES
-    # =====================================================
-
-    exchange_suffixes = [
-
-        ".NS",
-        ".BO",
-
-        ".L",
-
-        ".TO",
-        ".V",
-
-        ".AX",
-
-        ".T",
-
-        ".HK",
-
-        ".KS",
-        ".KQ",
-
-        ".SS",
-        ".SZ",
-
-        ".DE",
-
-        ".PA",
-
-        ".SW",
-
-        ".AS",
-
-        ".MI",
-
-        ".MC",
-
-        ".ST",
-
-        ".CO",
-
-        ".HE",
-
-        ".OL",
-
-        ".SI",
-
-        ".SA",
-
-        ".MX",
-
-        ".TA",
-
-        ".JO",
-    ]
-
-
-    # Avoid adding a suffix if the user already supplied one.
-
-    if "." not in direct_ticker:
-
-        for suffix in exchange_suffixes:
-
-            candidate = (
-                direct_ticker + suffix
-            )
-
-            result = _validate_ticker(candidate)
-
-            if result:
-                return result
-
 
     # =====================================================
     # INVALID
